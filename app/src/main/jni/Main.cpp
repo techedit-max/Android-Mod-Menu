@@ -15,6 +15,7 @@
 #include "Menu/Menu.hpp"
 #include "Menu/Jni.hpp"
 #include "Includes/Macros.h"
+#include "KittyMemory/KittyMemory.hpp"
 #include "KittyMemory/MemoryPatch.hpp"
 #include "dobby.h"
 
@@ -95,13 +96,20 @@ void *hack_thread(void *) {
         sleep(1);
     }
 
-    uintptr_t libBase = findLibrary(targetLibName);
+    // الحصول على عنوان البداية للمكتبة عبر KittyMemory
+    KittyMemory::ProcMap il2cppMap;
+    do {
+        il2cppMap = KittyMemory::getLibraryBaseMap(targetLibName);
+        sleep(1);
+    } while (!il2cppMap.isValid());
 
-    // تجهيز باتش الروح اللانهائية (ARM64 RET = C0 03 5F D6)
-    soulPatch1 = MemoryPatch::createWithHex(targetLibName, 0xF3F15C, "C0 03 5F D6");
-    soulPatch2 = MemoryPatch::createWithHex(targetLibName, 0xBFAA4C, "C0 03 5F D6");
+    uintptr_t libBase = il2cppMap.startAddress;
 
-    // تفعيل الـ Hooks عبر DobbyHook مباشرة
+    // تجهيز باتش الروح اللانهائية بالعنوان الكامل (ARM64 RET = C0 03 5F D6)
+    soulPatch1 = MemoryPatch::createWithHex(libBase + 0xF3F15C, "C0 03 5F D6");
+    soulPatch2 = MemoryPatch::createWithHex(libBase + 0xBFAA4C, "C0 03 5F D6");
+
+    // تفعيل الـ Hooks عبر DobbyHook
     DobbyHook((void *)(libBase + 0xF3F068), (void *)WouldDie, (void **)&old_WouldDie);
     DobbyHook((void *)(libBase + 0xF3EEE4), (void *)AddGeo, (void **)&old_AddGeo);
 

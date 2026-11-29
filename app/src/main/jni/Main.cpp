@@ -28,9 +28,9 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
 
     const char *features[] = {
             OBFUSCATE("Category_Hollow Knight Mods"),
-            OBFUSCATE("1_Toggle_God Mode (صحة لا نهائية)"),
-            OBFUSCATE("2_Toggle_Infinite Soul (روح لا نهائية)"),
-            OBFUSCATE("3_Toggle_Infinite Geo (نقود لا نهائية)")
+            OBFUSCATE("1_Toggle_God Mode"),
+            OBFUSCATE("2_Toggle_Infinite Soul"),
+            OBFUSCATE("3_Toggle_Infinite Geo")
     };
 
     int Total_Feature = (sizeof features / sizeof features[0]);
@@ -45,7 +45,7 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
 }
 
 void Changes(JNIEnv *env, jclass clazz, jobject obj,
-             jint featNum, jstring featName, jint value,
+             jint featNum, jstring featName, jint value, jlong lvalue,
              jboolean boolean, jstring str) {
 
     switch (featNum) {

@@ -15,6 +15,7 @@
 #include "Menu/Menu.hpp"
 #include "Menu/Jni.hpp"
 #include "Includes/Macros.h"
+#include "KittyMemory/MemoryPatch.hpp"
 #include "dobby.h"
 
 #define targetLibName OBFUSCATE("libil2cpp.so")
@@ -22,22 +23,23 @@
 bool godMode = false;
 bool infGeo = false;
 
+MemoryPatch soulPatch1;
+MemoryPatch soulPatch2;
+
 // --- Hooks (تعديل سلوك الدوال) ---
 
-// 1. منع الموت عند تفعيل God Mode
 bool (*old_WouldDie)(void *instance, int damage);
 bool WouldDie(void *instance, int damage) {
     if (instance != NULL && godMode) {
-        return false; // لن يموت اللاعب أبداً
+        return false;
     }
     return old_WouldDie(instance, damage);
 }
 
-// 2. مضاعفة النقود عند التقاط أي عملة Geo
 void (*old_AddGeo)(void *instance, int amount);
 void AddGeo(void *instance, int amount) {
     if (instance != NULL && infGeo) {
-        amount = 9999; // يعطيك 9999 Geo مع كل عملة تلتقطها
+        amount = 9999;
     }
     return old_AddGeo(instance, amount);
 }
@@ -74,9 +76,13 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
             godMode = boolean;
             break;
         case 2:
-            // إيقاف نقصان الروح في PlayerData و HeroController (ARM64 RET = C0 03 5F D6)
-            PATCH_LIB_SWITCH(targetLibName, "0xF3F15C", "C0 03 5F D6", boolean);
-            PATCH_LIB_SWITCH(targetLibName, "0xBFAA4C", "C0 03 5F D6", boolean);
+            if (boolean) {
+                soulPatch1.Modify();
+                soulPatch2.Modify();
+            } else {
+                soulPatch1.Restore();
+                soulPatch2.Restore();
+            }
             break;
         case 3:
             infGeo = boolean;
@@ -89,9 +95,15 @@ void *hack_thread(void *) {
         sleep(1);
     }
 
-    // تفعيل الـ Hooks على عناوين اللعبة
-    HOOK_LIB(targetLibName, "0xF3F068", WouldDie, old_WouldDie);
-    HOOK_LIB(targetLibName, "0xF3EEE4", AddGeo, old_AddGeo);
+    uintptr_t libBase = findLibrary(targetLibName);
+
+    // تجهيز باتش الروح اللانهائية (ARM64 RET = C0 03 5F D6)
+    soulPatch1 = MemoryPatch::createWithHex(targetLibName, 0xF3F15C, "C0 03 5F D6");
+    soulPatch2 = MemoryPatch::createWithHex(targetLibName, 0xBFAA4C, "C0 03 5F D6");
+
+    // تفعيل الـ Hooks عبر DobbyHook مباشرة
+    DobbyHook((void *)(libBase + 0xF3F068), (void *)WouldDie, (void **)&old_WouldDie);
+    DobbyHook((void *)(libBase + 0xF3EEE4), (void *)AddGeo, (void **)&old_AddGeo);
 
     LOGI(OBFUSCATE("Hollow Knight Hooks Applied!"));
     return NULL;

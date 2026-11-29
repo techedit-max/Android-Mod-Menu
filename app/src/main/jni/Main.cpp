@@ -25,30 +25,12 @@
 bool godMode = false;
 bool infGeo = false;
 
-MemoryPatch healthPatch1;
-MemoryPatch healthPatch2;
-MemoryPatch soulPatch1;
-MemoryPatch soulPatch2;
+MemoryPatch healthPatch1, healthPatch2;
+MemoryPatch soulPatch1, soulPatch2;
+MemoryPatch jumpPatch1, jumpPatch2;
+MemoryPatch dashPatch;
 
-// دالة قياسية ثابتة لجلب عنوان بداية المكتبة من النظام مباشرة
-uintptr_t getLibBaseAddress(const char *libraryName) {
-    uintptr_t address = 0;
-    char buffer[1024];
-    FILE *fp = fopen("/proc/self/maps", "rt");
-    if (fp != NULL) {
-        while (fgets(buffer, sizeof(buffer), fp)) {
-            if (strstr(buffer, libraryName)) {
-                address = (uintptr_t)strtoul(buffer, NULL, 16);
-                break;
-            }
-        }
-        fclose(fp);
-    }
-    return address;
-}
-
-// --- Hooks (تعديل سلوك الدوال) ---
-
+// --- Hooks (تعديل سلوك الدوال بأمان) ---
 bool (*old_WouldDie)(void *instance, int damage);
 bool WouldDie(void *instance, int damage) {
     if (instance != NULL && godMode) {
@@ -65,18 +47,20 @@ void AddGeo(void *instance, int amount) {
     return old_AddGeo(instance, amount);
 }
 
-// --- واجهة الأزرار في القائمة ---
+// --- واجهة الأزرار في قائمة المود ---
 jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     jobjectArray ret;
 
     const char *features[] = {
-            OBFUSCATE("Category_Hollow Knight Mods"),
+            OBFUSCATE("Category_Hollow Knight Mod Menu"),
             OBFUSCATE("1_Toggle_God Mode (عدم الموت وحماية القلوب)"),
             OBFUSCATE("2_Toggle_Infinite Soul (طاقة روح لا نهائية)"),
-            OBFUSCATE("3_Toggle_Infinite Geo (+9999 عند التقاط عملة)")
+            OBFUSCATE("3_Toggle_Infinite Geo (+9999 عملة عند الالتقاط)"),
+            OBFUSCATE("4_Toggle_Infinite Air Jump (قفز لا نهائي في الهواء)"),
+            OBFUSCATE("5_Toggle_Infinite Dash (اندفاع لا نهائي)")
     };
 
-    int Total_Feature = (sizeof features / sizeof features[0]);
+    int Total_Feature = (sizeof features / sizeof features);
     ret = (jobjectArray)
             env->NewObjectArray(Total_Feature, env->FindClass(OBFUSCATE("java/lang/String")),
                                 env->NewStringUTF(""));
@@ -87,13 +71,13 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     return (ret);
 }
 
-// --- الاستجابة للضغط على الأزرار ---
+// --- تنفيذ الخيارات عند الضغط عليها ---
 void Changes(JNIEnv *env, jclass clazz, jobject obj,
              jint featNum, jstring featName, jint value, jlong lvalue,
              jboolean boolean, jstring str) {
 
     switch (featNum) {
-        case 1:
+        case 1: // God Mode
             godMode = boolean;
             if (boolean) {
                 healthPatch1.Modify();
@@ -103,7 +87,7 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
                 healthPatch2.Restore();
             }
             break;
-        case 2:
+        case 2: // Infinite Soul
             if (boolean) {
                 soulPatch1.Modify();
                 soulPatch2.Modify();
@@ -112,32 +96,60 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
                 soulPatch2.Restore();
             }
             break;
-        case 3:
+        case 3: // Infinite Geo
             infGeo = boolean;
+            break;
+        case 4: // Infinite Air Jump
+            if (boolean) {
+                jumpPatch1.Modify();
+                jumpPatch2.Modify();
+            } else {
+                jumpPatch1.Restore();
+                jumpPatch2.Restore();
+            }
+            break;
+        case 5: // Infinite Dash
+            if (boolean) {
+                dashPatch.Modify();
+            } else {
+                dashPatch.Restore();
+            }
             break;
     }
 }
 
 void *hack_thread(void *) {
-    uintptr_t libBase = 0;
-    while (libBase == 0) {
-        libBase = getLibBaseAddress(targetLibName);
+    while (!isLibraryLoaded(targetLibName)) {
         sleep(1);
     }
 
-    // تجهيز باتش عدم نقصان القلوب TakeHealth (ARM64 RET = C0 03 5F D6)
-    healthPatch1 = MemoryPatch::createWithHex(libBase + 0xF3ED60, "C0 03 5F D6");
-    healthPatch2 = MemoryPatch::createWithHex(libBase + 0xBFEECC, "C0 03 5F D6");
+    // مهلة 5 ثوانٍ لضمان استقرار اللعبة قبل الحقن ومنع الخروج المفاجئ
+    sleep(5);
 
-    // تجهيز باتش الروح اللانهائية TakeMP (ARM64 RET = C0 03 5F D6)
-    soulPatch1 = MemoryPatch::createWithHex(libBase + 0xF3F15C, "C0 03 5F D6");
-    soulPatch2 = MemoryPatch::createWithHex(libBase + 0xBFAA4C, "C0 03 5F D6");
+    uintptr_t libBase = findLibrary(targetLibName);
 
-    // تفعيل الـ Hooks عبر DobbyHook
-    DobbyHook((void *)(libBase + 0xF3F068), (void *)WouldDie, (void **)&old_WouldDie);
-    DobbyHook((void *)(libBase + 0xF3EEE4), (void *)AddGeo, (void **)&old_AddGeo);
+    // 1. حماية القلوب TakeHealth (RET = C0 03 5F D6)
+    healthPatch1 = MemoryPatch::createWithHex(targetLibName, 0xF3ED60, "C0 03 5F D6");
+    healthPatch2 = MemoryPatch::createWithHex(targetLibName, 0xBFEECC, "C0 03 5F D6");
 
-    LOGI(OBFUSCATE("Hollow Knight Hooks Applied!"));
+    // 2. طاقة الروح اللانهائية TakeMP (RET = C0 03 5F D6)
+    soulPatch1 = MemoryPatch::createWithHex(targetLibName, 0xF3F15C, "C0 03 5F D6");
+    soulPatch2 = MemoryPatch::createWithHex(targetLibName, 0xBFAA4C, "C0 03 5F D6");
+
+    // 3. القفز اللانهائي CanDoubleJump & CanInfiniteAirJump (MOV W0, #1; RET = 20 00 80 52 C0 03 5F D6)
+    jumpPatch1 = MemoryPatch::createWithHex(targetLibName, 0xC019E4, "20 00 80 52 C0 03 5F D6");
+    jumpPatch2 = MemoryPatch::createWithHex(targetLibName, 0xC01B70, "20 00 80 52 C0 03 5F D6");
+
+    // 4. الاندفاع اللانهائي CanDash (MOV W0, #1; RET)
+    dashPatch = MemoryPatch::createWithHex(targetLibName, 0xC01BBC, "20 00 80 52 C0 03 5F D6");
+
+    // 5. تفعيل الـ Hooks بأمان
+    if (libBase != 0) {
+        DobbyHook((void *)(libBase + 0xF3F068), (void *)WouldDie, (void **)&old_WouldDie);
+        DobbyHook((void *)(libBase + 0xF3EEE4), (void *)AddGeo, (void **)&old_AddGeo);
+    }
+
+    LOGI(OBFUSCATE("Hollow Knight Custom Mod Loaded!"));
     return NULL;
 }
 

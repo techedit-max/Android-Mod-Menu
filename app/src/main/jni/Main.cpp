@@ -24,6 +24,8 @@
 bool godMode = false;
 bool infGeo = false;
 
+MemoryPatch healthPatch1;
+MemoryPatch healthPatch2;
 MemoryPatch soulPatch1;
 MemoryPatch soulPatch2;
 
@@ -51,12 +53,12 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
 
     const char *features[] = {
             OBFUSCATE("Category_Hollow Knight Mods"),
-            OBFUSCATE("1_Toggle_God Mode (عدم الموت)"),
+            OBFUSCATE("1_Toggle_God Mode (عدم الموت وحماية القلوب)"),
             OBFUSCATE("2_Toggle_Infinite Soul (طاقة روح لا نهائية)"),
             OBFUSCATE("3_Toggle_Infinite Geo (+9999 عند التقاط عملة)")
     };
 
-    int Total_Feature = (sizeof features / sizeof features[0]);
+    int Total_Feature = (sizeof features / sizeof features);
     ret = (jobjectArray)
             env->NewObjectArray(Total_Feature, env->FindClass(OBFUSCATE("java/lang/String")),
                                 env->NewStringUTF(""));
@@ -75,6 +77,13 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
     switch (featNum) {
         case 1:
             godMode = boolean;
+            if (boolean) {
+                healthPatch1.Modify();
+                healthPatch2.Modify();
+            } else {
+                healthPatch1.Restore();
+                healthPatch2.Restore();
+            }
             break;
         case 2:
             if (boolean) {
@@ -96,16 +105,20 @@ void *hack_thread(void *) {
         sleep(1);
     }
 
-    // الحصول على عنوان البداية للمكتبة عبر KittyMemory
+    // الحصول على عنوان البداية للمكتبة عبر getElfBaseMap
     KittyMemory::ProcMap il2cppMap;
     do {
-        il2cppMap = KittyMemory::getLibraryBaseMap(targetLibName);
+        il2cppMap = KittyMemory::getElfBaseMap(targetLibName);
         sleep(1);
     } while (!il2cppMap.isValid());
 
     uintptr_t libBase = il2cppMap.startAddress;
 
-    // تجهيز باتش الروح اللانهائية بالعنوان الكامل (ARM64 RET = C0 03 5F D6)
+    // تجهيز باتش عدم نقصان القلوب TakeHealth (ARM64 RET = C0 03 5F D6)
+    healthPatch1 = MemoryPatch::createWithHex(libBase + 0xF3ED60, "C0 03 5F D6");
+    healthPatch2 = MemoryPatch::createWithHex(libBase + 0xBFEECC, "C0 03 5F D6");
+
+    // تجهيز باتش الروح اللانهائية TakeMP (ARM64 RET = C0 03 5F D6)
     soulPatch1 = MemoryPatch::createWithHex(libBase + 0xF3F15C, "C0 03 5F D6");
     soulPatch2 = MemoryPatch::createWithHex(libBase + 0xBFAA4C, "C0 03 5F D6");
 

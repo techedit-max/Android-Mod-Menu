@@ -71,5 +71,5 @@ void *hack_thread(void *) {
 
 __attribute__((constructor))
 void lib_main() {
-    std::thread(hack_thread).detach();
+    std::thread(hack_thread, nullptr).detach();
 }

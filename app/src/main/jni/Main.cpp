@@ -20,17 +20,37 @@
 #define targetLibName OBFUSCATE("libil2cpp.so")
 
 bool godMode = false;
-bool infSoul = false;
 bool infGeo = false;
 
+// --- Hooks (تعديل سلوك الدوال) ---
+
+// 1. منع الموت عند تفعيل God Mode
+bool (*old_WouldDie)(void *instance, int damage);
+bool WouldDie(void *instance, int damage) {
+    if (instance != NULL && godMode) {
+        return false; // لن يموت اللاعب أبداً
+    }
+    return old_WouldDie(instance, damage);
+}
+
+// 2. مضاعفة النقود عند التقاط أي عملة Geo
+void (*old_AddGeo)(void *instance, int amount);
+void AddGeo(void *instance, int amount) {
+    if (instance != NULL && infGeo) {
+        amount = 9999; // يعطيك 9999 Geo مع كل عملة تلتقطها
+    }
+    return old_AddGeo(instance, amount);
+}
+
+// --- واجهة الأزرار في القائمة ---
 jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     jobjectArray ret;
 
     const char *features[] = {
             OBFUSCATE("Category_Hollow Knight Mods"),
-            OBFUSCATE("1_Toggle_God Mode"),
-            OBFUSCATE("2_Toggle_Infinite Soul"),
-            OBFUSCATE("3_Toggle_Infinite Geo")
+            OBFUSCATE("1_Toggle_God Mode (عدم الموت)"),
+            OBFUSCATE("2_Toggle_Infinite Soul (طاقة روح لا نهائية)"),
+            OBFUSCATE("3_Toggle_Infinite Geo (+9999 عند التقاط عملة)")
     };
 
     int Total_Feature = (sizeof features / sizeof features[0]);
@@ -44,6 +64,7 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
     return (ret);
 }
 
+// --- الاستجابة للضغط على الأزرار ---
 void Changes(JNIEnv *env, jclass clazz, jobject obj,
              jint featNum, jstring featName, jint value, jlong lvalue,
              jboolean boolean, jstring str) {
@@ -53,7 +74,9 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
             godMode = boolean;
             break;
         case 2:
-            infSoul = boolean;
+            // إيقاف نقصان الروح في PlayerData و HeroController (ARM64 RET = C0 03 5F D6)
+            PATCH_LIB_SWITCH(targetLibName, "0xF3F15C", "C0 03 5F D6", boolean);
+            PATCH_LIB_SWITCH(targetLibName, "0xBFAA4C", "C0 03 5F D6", boolean);
             break;
         case 3:
             infGeo = boolean;
@@ -65,7 +88,12 @@ void *hack_thread(void *) {
     while (!isLibraryLoaded(targetLibName)) {
         sleep(1);
     }
-    LOGI(OBFUSCATE("Hollow Knight Mod Menu Loaded!"));
+
+    // تفعيل الـ Hooks على عناوين اللعبة
+    HOOK_LIB(targetLibName, "0xF3F068", WouldDie, old_WouldDie);
+    HOOK_LIB(targetLibName, "0xF3EEE4", AddGeo, old_AddGeo);
+
+    LOGI(OBFUSCATE("Hollow Knight Hooks Applied!"));
     return NULL;
 }
 

@@ -9,13 +9,14 @@
 #include <fstream>
 #include <iostream>
 #include <dlfcn.h>
+#include <cstdio>
+#include <cstdlib>
 #include "Includes/Logger.h"
 #include "Includes/obfuscate.h"
 #include "Includes/Utils.hpp"
 #include "Menu/Menu.hpp"
 #include "Menu/Jni.hpp"
 #include "Includes/Macros.h"
-#include "KittyMemory/KittyMemory.hpp"
 #include "KittyMemory/MemoryPatch.hpp"
 #include "dobby.h"
 
@@ -28,6 +29,23 @@ MemoryPatch healthPatch1;
 MemoryPatch healthPatch2;
 MemoryPatch soulPatch1;
 MemoryPatch soulPatch2;
+
+// دالة قياسية ثابتة لجلب عنوان بداية المكتبة من النظام مباشرة
+uintptr_t getLibBaseAddress(const char *libraryName) {
+    uintptr_t address = 0;
+    char buffer[1024];
+    FILE *fp = fopen("/proc/self/maps", "rt");
+    if (fp != NULL) {
+        while (fgets(buffer, sizeof(buffer), fp)) {
+            if (strstr(buffer, libraryName)) {
+                address = (uintptr_t)strtoul(buffer, NULL, 16);
+                break;
+            }
+        }
+        fclose(fp);
+    }
+    return address;
+}
 
 // --- Hooks (تعديل سلوك الدوال) ---
 
@@ -58,7 +76,7 @@ jobjectArray GetFeatureList(JNIEnv *env, jobject context) {
             OBFUSCATE("3_Toggle_Infinite Geo (+9999 عند التقاط عملة)")
     };
 
-    int Total_Feature = (sizeof features / sizeof features);
+    int Total_Feature = (sizeof features / sizeof features[0]);
     ret = (jobjectArray)
             env->NewObjectArray(Total_Feature, env->FindClass(OBFUSCATE("java/lang/String")),
                                 env->NewStringUTF(""));
@@ -101,18 +119,11 @@ void Changes(JNIEnv *env, jclass clazz, jobject obj,
 }
 
 void *hack_thread(void *) {
-    while (!isLibraryLoaded(targetLibName)) {
+    uintptr_t libBase = 0;
+    while (libBase == 0) {
+        libBase = getLibBaseAddress(targetLibName);
         sleep(1);
     }
-
-    // الحصول على عنوان البداية للمكتبة عبر getElfBaseMap
-    KittyMemory::ProcMap il2cppMap;
-    do {
-        il2cppMap = KittyMemory::getElfBaseMap(targetLibName);
-        sleep(1);
-    } while (!il2cppMap.isValid());
-
-    uintptr_t libBase = il2cppMap.startAddress;
 
     // تجهيز باتش عدم نقصان القلوب TakeHealth (ARM64 RET = C0 03 5F D6)
     healthPatch1 = MemoryPatch::createWithHex(libBase + 0xF3ED60, "C0 03 5F D6");
